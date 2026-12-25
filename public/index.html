@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Client Lead Management System (Mini CRM)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div class="mx-auto max-w-6xl px-5 py-8 space-y-8">
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
+      <div>
+        <p class="text-xs uppercase tracking-wider text-amber-400">Future Interns • Task 2</p>
+        <h1 class="text-2xl font-bold text-white">Client Lead Management System</h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="adminKey" type="password" value="future-admin-123" placeholder="Admin Key"
+          class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm" />
+        <button onclick="loadLeads()" class="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950">
+          Unlock CRM
+        </button>
+      </div>
+    </header>
+
+    <section class="grid gap-6 md:grid-cols-3">
+      <form id="leadForm" class="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+        <h2 class="font-semibold text-white">Capture New Lead</h2>
+        <input id="name" required placeholder="Client Name" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
+        <input id="email" required type="email" placeholder="Client Email" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
+        <input id="source" value="Portfolio Contact Form" placeholder="Source" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
+        <textarea id="message" rows="3" placeholder="Initial inquiry / note" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"></textarea>
+        <button class="w-full rounded-lg bg-emerald-400 py-2 text-sm font-semibold text-slate-950">Add Lead</button>
+        <p id="formMsg" class="text-xs text-emerald-400"></p>
+      </form>
+
+      <div class="md:col-span-2 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex gap-2">
+            <button onclick="setFilter('all')" class="rounded-md bg-slate-800 px-3 py-1.5 text-xs">All</button>
+            <button onclick="setFilter('new')" class="rounded-md bg-slate-800 px-3 py-1.5 text-xs">New</button>
+            <button onclick="setFilter('contacted')" class="rounded-md bg-slate-800 px-3 py-1.5 text-xs">Contacted</button>
+            <button onclick="setFilter('converted')" class="rounded-md bg-slate-800 px-3 py-1.5 text-xs">Converted</button>
+          </div>
+          <span id="statusInfo" class="text-xs text-slate-400">Locked — click Unlock CRM</span>
+        </div>
+        <div id="leadsList" class="space-y-3"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let currentFilter = "all";
+    const headers = () => ({
+      "Content-Type": "application/json",
+      "x-admin-key": document.getElementById("adminKey").value
+    });
+
+    function setFilter(f) { currentFilter = f; loadLeads(); }
+
+    document.getElementById("leadForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.value, email: email.value, source: source.value, message: message.value
+        })
+      });
+      if (res.ok) {
+        e.target.reset();
+        source.value = "Portfolio Contact Form";
+        formMsg.textContent = "Lead saved!";
+        loadLeads();
+      }
+    });
+
+    async function loadLeads() {
+      const res = await fetch(`/api/leads?status=${currentFilter}`, { headers: headers() });
+      if (!res.ok) { statusInfo.textContent = "Invalid Admin Key"; return; }
+      const leads = await res.json();
+      statusInfo.textContent = `${leads.length} lead(s)`;
+      leadsList.innerHTML = leads.map(l => `
+        <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p class="font-semibold text-white">${l.name} <span class="text-xs text-slate-400">(${l.email})</span></p>
+              <p class="text-xs text-amber-400">Source: ${l.source}</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select onchange="updateLead('${l.id}', { status: this.value })" class="rounded bg-slate-800 px-2 py-1 text-xs">
+                ${["new", "contacted", "converted"].map(s => `<option value="${s}" ${l.status===s?"selected":""}>${s}</option>`).join("")}
+              </select>
+              <button onclick="deleteLead('${l.id}')" class="rounded bg-rose-500/20 px-2 py-1 text-xs text-rose-300">Delete</button>
+            </div>
+          </div>
+          <div class="space-y-1 text-xs text-slate-300">
+            ${(l.notes || []).map(n => `<p class="rounded bg-slate-950 px-2.5 py-1.5">• ${n.text}</p>`).join("")}
+          </div>
+          <div class="flex gap-2">
+            <input id="note-${l.id}" placeholder="Add follow-up note..." class="flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs" />
+            <button onclick="addNote('${l.id}')" class="rounded bg-slate-700 px-3 py-1 text-xs">Save Note</button>
+          </div>
+        </div>
+      `).join("") || `<p class="text-sm text-slate-500">No leads yet.</p>`;
+    }
+
+    async function updateLead(id, body) {
+      await fetch(`/api/leads/${id}`, { method: "PATCH", headers: headers(), body: JSON.stringify(body) });
+      loadLeads();
+    }
+    async function addNote(id) {
+      const el = document.getElementById(`note-${id}`);
+      if (!el.value.trim()) return;
+      await updateLead(id, { note: el.value });
+      el.value = "";
+    }
+    async function deleteLead(id) {
+      await fetch(`/api/leads/${id}`, { method: "DELETE", headers: headers() });
+      loadLeads();
+    }
+  </script>
+</body>
+</html>
